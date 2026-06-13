@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChemInsight Studio Web</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">ChemInsight Studio</p>
+      <h1>Análisis químico multivariante desde Excel</h1>
+      <p class="subtitle">Carga una tabla, revisa grupos, aplica preprocesado seguro y genera PCA, dendrogramas, PLS‑DA, validación LOO, VIP, ranking de candidatos e informe exportable.</p>
+      <p class="developed-by">Web desarrollada por el Grupo de Investigación MOSS</p>
+    </div>
+    <img class="entity-logo" src="https://www.irnas.csic.es/wp-content/uploads/2024/02/logo-banner-irnas-e1707479757808.png" alt="IRNAS-CSIC" />
+  </header>
+
+  <main class="layout">
+    <aside class="panel sticky">
+      <h2>1. Archivo y configuración</h2>
+      <label class="upload-box" for="fileInput">
+        <span>Seleccionar Excel</span>
+        <small>.xlsx, .xls o .csv</small>
+      </label>
+      <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+
+      <div class="field">
+        <label>Orientación</label>
+        <select id="orientation">
+          <option value="auto">Detectar automáticamente</option>
+          <option value="compounds_rows">Compuestos en filas</option>
+          <option value="samples_rows">Muestras en filas</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Modo de datos</label>
+        <select id="dataMode">
+          <option value="auto">Detectar automáticamente</option>
+          <option value="absolute">Valores absolutos</option>
+          <option value="relative_percent">Porcentajes</option>
+          <option value="relative_proportion">Proporciones</option>
+        </select>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>Normalización</label>
+          <select id="normalization">
+            <option value="auto">Automática</option>
+            <option value="none">Ninguna</option>
+            <option value="total">Total por muestra</option>
+            <option value="percent_to_proportion">% a proporción</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Transformación</label>
+          <select id="transform">
+            <option value="auto">Automática</option>
+            <option value="none">Ninguna</option>
+            <option value="log10">log10(x+c)</option>
+            <option value="sqrt">Raíz cuadrada</option>
+            <option value="arcsin_sqrt">arcsin√x</option>
+            <option value="clr">CLR</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Escalado</label>
+        <select id="scaling">
+          <option value="auto">Automático</option>
+          <option value="pareto">Pareto</option>
+          <option value="autoscale">Autoscale</option>
+          <option value="center">Centrar</option>
+          <option value="none">Ninguno</option>
+        </select>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>Máx. componentes PLS</label>
+          <input id="maxComponents" type="number" min="1" max="10" value="5" />
+        </div>
+        <div class="field">
+          <label>VIP umbral</label>
+          <input id="vipThreshold" type="number" step="0.1" value="1" />
+        </div>
+      </div>
+
+      <button id="runBtn" class="primary" disabled>Analizar</button>
+      <button id="exportBtn" class="secondary" disabled>Exportar resultados Excel</button>
+      <button id="reportBtn" class="secondary" disabled>Descargar informe HTML</button>
+      <p class="note">Los cálculos se ejecutan en tu navegador. Para datasets muy grandes, usa mejor el notebook de Colab.</p>
+    </aside>
+
+    <section class="content">
+      <div id="status" class="status idle">Carga un archivo Excel para empezar.</div>
+
+      <section id="analysisProgress" class="progress-panel hidden" aria-live="polite">
+        <div class="progress-head">
+          <strong>Analizando datos…</strong>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+        <div id="progressText" class="progress-text">Preparando análisis.</div>
+        <div id="progressLog" class="progress-log"></div>
+      </section>
+
+      <section class="card">
+        <h2>2. Detección automática</h2>
+        <div id="summaryCards" class="cards"></div>
+        <div id="preview"></div>
+      </section>
+
+      <section class="card">
+        <h2>3. Grupos detectados</h2>
+        <p class="small">Puedes editar el grupo de cada muestra antes de analizar. Por defecto se usa el prefijo antes del guion, por ejemplo A304-1 → A304.</p>
+        <div id="groupsEditor"></div>
+      </section>
+
+      <section class="card">
+        <h2>4. Estadística descriptiva básica</h2>
+        <p class="small">Resumen inicial sobre la matriz original antes del preprocesado multivariante. Ayuda a detectar variables con muchos ceros, datos ausentes, baja variación o diferencias claras entre grupos.</p>
+        <div id="descSummary" class="cards"></div>
+        <div id="descPlot"></div>
+        <h3>Descriptiva por compuesto / variable</h3>
+        <div id="descTable"></div>
+        <h3>Medias por grupo</h3>
+        <div id="groupDescTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>5. Control de calidad y outliers</h2>
+        <p class="small">Semáforo previo para comprobar si los datos permiten una interpretación razonable. No bloquea el análisis, pero ayuda a evitar conclusiones engañosas.</p>
+        <div id="qualitySummary" class="cards"></div>
+        <div id="qualityNarrative" class="quality-box"></div>
+        <div id="qcPlot"></div>
+        <h3>Muestras potencialmente anómalas</h3>
+        <div id="outlierPlot"></div>
+        <div id="outlierTable"></div>
+        <h3>Control por muestra</h3>
+        <div id="qcTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>6. PCA</h2>
+        <div id="pcaPlot"></div>
+        <div id="screePlot"></div>
+        <div id="pcaTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>7. Heatmap de la matriz procesada</h2>
+        <p class="small">Muestra las variables más informativas tras el preprocesado usado para PCA/PLS‑DA. Sirve para revisar si los grupos tienen patrones coherentes.</p>
+        <div id="dataHeatmap"></div>
+      </section>
+
+
+
+      <section class="card">
+        <h2>8. Dendrogramas de agrupamiento jerárquico</h2>
+        <p class="small">Agrupamiento no supervisado calculado sobre la matriz procesada. El dendrograma de muestras ayuda a ver similitudes entre muestras; el dendrograma de variables muestra qué compuestos o parámetros presentan patrones parecidos.</p>
+        <div id="dendroSummary" class="cards"></div>
+        <h3>Dendrograma de muestras</h3>
+        <div id="sampleDendrogram"></div>
+        <h3>Dendrograma de variables principales</h3>
+        <p class="small">Para evitar gráficos ilegibles, el dendrograma de variables usa como máximo las variables más informativas según VIP/ranking o variabilidad.</p>
+        <div id="variableDendrogram"></div>
+        <h3>Tabla de fusiones jerárquicas</h3>
+        <div id="dendroTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>9. PLS‑DA y validación Leave‑One‑Out</h2>
+        <div id="plsMetrics" class="cards"></div>
+        <div id="plsWarning"></div>
+        <div id="plsScorePlot"></div>
+        <div id="confusionPlot"></div>
+        <div id="cvTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>10. Calidad de los resultados</h2>
+        <p class="small">Evalúa si los resultados son defendibles o si deben interpretarse solo como exploratorios. Combina calidad de datos, validación LOO, Q², tamaño muestral, outliers y evidencia estadística por variable.</p>
+        <div id="resultQualitySummary" class="cards"></div>
+        <div id="resultQualityNarrative" class="quality-box"></div>
+        <div id="resultQualityTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>11. Tests por variable</h2>
+        <p class="small">Contraste exploratorio por variable entre grupos. Usa ANOVA de una vía con p-value aproximado, FDR Benjamini-Hochberg y tamaño de efecto η². Es complementario al VIP, no lo sustituye.</p>
+        <div id="testSummary" class="cards"></div>
+        <div id="testPlot"></div>
+        <div id="testTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>12. VIP interpretado, coeficientes y ranking</h2>
+        <p class="small">El VIP indica cuánto contribuye cada compuesto a la separación del PLS‑DA. Como regla práctica, VIP ≥ 1 suele considerarse relevante; VIP ≥ 1.5 es una señal fuerte. Úsalo siempre junto con validación LOO/Q² y coherencia química.</p>
+        <div id="vipSummary" class="cards"></div>
+        <div id="vipNarrative" class="vip-narrative"></div>
+        <div id="vipPlot"></div>
+        <div id="vipByGroupPlot"></div>
+        <h3>Tabla interpretada de VIP</h3>
+        <div id="vipTable"></div>
+        <h3>Ranking combinado</h3>
+        <p class="small">El ranking combinado integra VIP, coeficiente PLS‑DA y separación simple entre grupos. Es útil para priorizar candidatos, pero no sustituye la revisión experta.</p>
+        <div id="candidateTable"></div>
+      </section>
+
+      <section class="card">
+        <h2>13. Ecuaciones del modelo</h2>
+        <p class="small">Las ecuaciones se expresan sobre variables preprocesadas <code>z[variable]</code>, no sobre valores crudos.</p>
+        <div id="equations"></div>
+      </section>
+
+      <section class="card">
+        <h2>14. Informe automático</h2>
+        <pre id="autoReport">Sin resultados todavía.</pre>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">Web desarrollada por el Grupo de Investigación MOSS · IRNAS-CSIC</footer>
+  <script src="app.js"></script>
+</body>
+</html>
